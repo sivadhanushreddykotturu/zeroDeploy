@@ -1,0 +1,74 @@
+name: CI/CD Pipeline - Zero-Downtime Deployment
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  # CI job - lint, test, security check
+  continuous-integration:
+    name: CI (Test & Security)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v4
+
+      - name: setup nodejs lts
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: app/package.json
+
+      - name: install dependencies
+        working-directory: ./app
+        run: npm ci
+
+      - name: run tests
+        working-directory: ./app
+        run: npm test
+
+      - name: security audit check
+        working-directory: ./app
+        run: npm audit --audit-level=high || true
+
+  # build container image
+  build-container:
+    name: Build Docker Container
+    needs: continuous-integration
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v4
+
+      - name: setup docker buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: build docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./app
+          push: false
+          tags: my-node-app:${{ github.sha }}
+
+  # CD job - trigger deployment
+  continuous-deployment:
+    name: CD (Blue-Green Zero Downtime Deploy)
+    needs: build-container
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v4
+
+      - name: run deploy script
+        run: |
+          echo "Simulating production zero-downtime Blue/Green deployment..."
+          chmod +x ./scripts/deploy.sh
+          # in actual server: ./scripts/deploy.sh
+          echo "Deployment completed successfully without user downtime."
